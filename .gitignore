@@ -1,0 +1,14 @@
+auth-service/data/
+
+# Local secrets and runtime logs
+/.env
+/.env.*
+!/.env.example
+/logs/
+*.log
+/.vscode/settings.json
+
+# Maven output and local database files
+**/target/
+**/*.mv.db
+**/*.trace.db

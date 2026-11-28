@@ -1,0 +1,119 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: elibrary
+      POSTGRES_USER: ${DB_USERNAME:-elibrary}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d elibrary"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  discovery-server:
+    build:
+      context: .
+      args:
+        SERVICE: discovery-server
+    ports:
+      - "8761:8761"
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        SERVICE: api-gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      EUREKA_URL: http://discovery-server:8761/eureka/
+    depends_on:
+      - discovery-server
+      - auth-service
+      - book-service
+      - borrow-service
+      - fine-service
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: .
+      args:
+        SERVICE: auth-service
+    environment: &service-env
+      DB_URL: jdbc:postgresql://postgres:5432/elibrary?currentSchema=auth
+      DB_USERNAME: ${DB_USERNAME:-elibrary}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_DRIVER: org.postgresql.Driver
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    restart: unless-stopped
+
+  book-service:
+    build:
+      context: .
+      args:
+        SERVICE: book-service
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:postgresql://postgres:5432/elibrary?currentSchema=book
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    restart: unless-stopped
+
+  borrow-service:
+    build:
+      context: .
+      args:
+        SERVICE: borrow-service
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:postgresql://postgres:5432/elibrary?currentSchema=borrow
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    restart: unless-stopped
+
+  fine-service:
+    build:
+      context: .
+      args:
+        SERVICE: fine-service
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:postgresql://postgres:5432/elibrary?currentSchema=fine
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+      FINE_DAILY_RATE: ${FINE_DAILY_RATE:-0.50}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
